@@ -15,9 +15,15 @@
     font-size:26px; display:flex; align-items:center; justify-content:center; }
   #menuBtn { top:14px; left:14px; }
   #playBtn { top:14px; right:14px; background:var(--blue); color:#fff; }
-  #status { position:fixed; z-index:4; top:22px; left:50%; transform:translateX(-50%);
-    background:#fff; color:var(--blue); padding:8px 14px; border-radius:12px; font-weight:700;
-    box-shadow:0 2px 10px rgba(20,40,90,.2); pointer-events:none; white-space:nowrap; max-width:58vw;
+  #infoBtn { top:14px; right:80px; font-weight:800; font-family:Georgia,serif; }
+  #info { position:fixed; z-index:9; left:14px; right:14px; top:84px; max-height:calc(100vh - 100px); overflow-y:auto;
+    background:#fff; border:3px solid var(--blue); border-radius:16px; padding:16px; display:none; font-size:15px; line-height:1.45; }
+  #info.on { display:block; }
+  #info h3 { margin:0 0 6px; color:var(--blue); font-size:16px; }
+  #info p { margin:0 0 12px; }
+  #status { position:fixed; z-index:4; top:22px; left:84px; right:150px; text-align:center;
+    background:#fff; color:var(--blue); padding:8px 8px; border-radius:12px; font-weight:700; font-size:14px;
+    box-shadow:0 2px 10px rgba(20,40,90,.2); pointer-events:none; white-space:nowrap;
     overflow:hidden; text-overflow:ellipsis; }
   #scrim { position:fixed; inset:0; z-index:8; background:rgba(20,30,60,.15); display:none; }
   #panel { position:fixed; z-index:9; top:0; left:0; bottom:0; width:min(80vw,320px);
@@ -75,6 +81,17 @@
 <canvas id="stage"></canvas>
 <button class="fab" id="menuBtn" aria-label="Menu">&#9776;</button>
 <button class="fab" id="playBtn" aria-label="Pause">&#10074;&#10074;</button>
+<button class="fab" id="infoBtn" aria-label="Info">i</button>
+<div id="info">
+  <h3>What it does</h3>
+  <p>A shape hides in moving marks. You see it while it moves. Pause and it vanishes.</p>
+  <h3>Maker</h3>
+  <p>Pick a shape, a word, the MTG seal, the Pajamastan flag or your own picture. Set how the shape and the background move.</p>
+  <h3>Memory game</h3>
+  <p>Watch the boxes, then name what was hidden. Three hearts. It gets harder every level.</p>
+  <h3>Decoder</h3>
+  <p>Give it two screenshots of the same puzzle and it shows what was hidden. Works when the background moves in a straight line.</p>
+</div>
 <div id="status">Playing</div>
 
 <div id="decoder">
@@ -676,6 +693,8 @@
   playBtn.onclick = () => setPlaying(!st.playing);
   cv.addEventListener('pointerdown', () => { if (st.view === 'make') setPlaying(!st.playing); });
 
+  $('infoBtn').onclick = () => $('info').classList.toggle('on');
+  $('info').onclick = () => $('info').classList.remove('on');
   const panelEl = $('panel'), scrim = $('scrim');
   const openMenu = (o) => { panelEl.classList.toggle('open', o); scrim.style.display = o ? 'block' : 'none'; };
   $('menuBtn').onclick = () => openMenu(true);
