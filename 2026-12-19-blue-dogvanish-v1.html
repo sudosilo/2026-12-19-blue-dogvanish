@@ -384,7 +384,17 @@
     let keepDark = dark <= total * 0.75;
     if (p.flip) keepDark = !keepDark;
     for (let i = 0; i < m.length; i++) if (vis[i]) m[i] = (lum[i] <= thr) === keepDark ? 1 : 0;
-    return { m, mw, mh };
+    // thicken thin line art so it survives the marks
+    const out = new Uint8Array(m.length), r = 2;
+    for (let y = 0; y < mh; y++) for (let x = 0; x < mw; x++) {
+      if (!m[y * mw + x]) continue;
+      for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+        if (dx * dx + dy * dy > r * r) continue;
+        const X = x + dx, Y = y + dy;
+        if (X >= 0 && Y >= 0 && X < mw && Y < mh) out[Y * mw + X] = 1;
+      }
+    }
+    return { m:out, mw, mh };
   }
 
   function svgToImage(svg) {
