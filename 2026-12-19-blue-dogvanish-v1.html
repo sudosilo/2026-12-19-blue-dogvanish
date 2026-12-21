@@ -125,6 +125,11 @@
       <label for="word">Word to hide</label>
       <input type="text" id="word" value="BLUE" maxlength="10">
       <div class="row"><button id="applyWord">Use word</button><button id="surprise">Surprise</button></div>
+      <label>Hide your own picture or logo</label>
+      <div class="row">
+        <button id="uploadBtn" style="position:relative;overflow:hidden">Upload picture<input type="file" accept="image/*" id="picFile" style="position:absolute;inset:0;opacity:0"></button>
+        <button id="flipPic" class="off">Flip picture</button>
+      </div>
     </div>
   </details>
 
@@ -218,6 +223,9 @@
   // fill selects
   SHAPES.forEach((k) => $('shape').add(new Option(SHAPE_NAMES[k], k)));
   $('shape').add(new Option('Word', 'text'));
+  $('shape').add(new Option('MTG seal', 'pic:seal'));
+  $('shape').add(new Option('Pajamastan flag', 'pic:flag'));
+  $('shape').add(new Option('Your picture', 'pic:upload'));
   FIELDS.forEach((k) => { $('fin').add(new Option(FIELD_NAMES[k], k)); $('fout').add(new Option(FIELD_NAMES[k], k)); });
   $('fin').value = st.fin; $('fout').value = st.fout;
 
@@ -339,7 +347,87 @@
     }
   };
 
+  /* ---------- Pictures: MTG seal and Pajamastan flag from the shared footer, plus uploads ---------- */
+  const PICS = {};          // key -> { src: canvas or image, flip: bool }
+  const PIC_NAMES = { 'pic:seal':'MTG seal', 'pic:flag':'Pajamastan flag', 'pic:upload':'Your picture' };
+  Object.assign(SHAPE_NAMES, PIC_NAMES);
+
+  function picMask(key, w, h) {
+    const mw = Math.ceil(w / 2), mh = Math.ceil(h / 2), m = new Uint8Array(mw * mh);
+    const p = PICS[key];
+    if (!p) return { m, mw, mh };
+    const src = p.src, sw = src.naturalWidth || src.width, sh = src.naturalHeight || src.height;
+    const fit = Math.min(mw * 0.86 / sw, mh * 0.62 / sh);
+    const dw = Math.max(1, Math.round(sw * fit)), dh = Math.max(1, Math.round(sh * fit));
+    const ox = Math.round((mw - dw) / 2), oy = Math.round((mh - dh) / 2);
+    const c = makeCanvas(mw, mh), g = c.getContext('2d', { willReadFrequently:true });
+    g.drawImage(src, ox, oy, dw, dh);
+    const d = g.getImageData(0, 0, mw, mh).data;
+    // split light from dark with an automatic threshold over the visible pixels
+    const hist = new Float64Array(256); let total = 0;
+    const lum = new Uint8Array(mw * mh), vis = new Uint8Array(mw * mh);
+    for (let i = 0; i < lum.length; i++) {
+      if (d[i * 4 + 3] < 128) continue;
+      const L = (d[i * 4] * 0.299 + d[i * 4 + 1] * 0.587 + d[i * 4 + 2] * 0.114) | 0;
+      lum[i] = L; vis[i] = 1; hist[L]++; total++;
+    }
+    let sum = 0; for (let t = 0; t < 256; t++) sum += t * hist[t];
+    let sumB = 0, wB = 0, best = -1, thr = 128;
+    for (let t = 0; t < 256; t++) {
+      wB += hist[t]; if (!wB) continue;
+      const wF = total - wB; if (!wF) break;
+      sumB += t * hist[t];
+      const mB = sumB / wB, mF = (sum - sumB) / wF, between = wB * wF * (mB - mF) * (mB - mF);
+      if (between > best) { best = between; thr = t; }
+    }
+    let dark = 0; for (let i = 0; i < lum.length; i++) if (vis[i] && lum[i] <= thr) dark++;
+    let keepDark = dark <= total * 0.75;
+    if (p.flip) keepDark = !keepDark;
+    for (let i = 0; i < m.length; i++) if (vis[i]) m[i] = (lum[i] <= thr) === keepDark ? 1 : 0;
+    return { m, mw, mh };
+  }
+
+  function svgToImage(svg) {
+    return new Promise((res) => {
+      const clone = svg.cloneNode(true);
+      const box = svg.viewBox && svg.viewBox.baseVal && svg.viewBox.baseVal.width ? svg.viewBox.baseVal : svg.getBoundingClientRect();
+      const k = 600 / Math.max(box.width || 100, box.height || 100);
+      clone.setAttribute('width', Math.round((box.width || 100) * k));
+      clone.setAttribute('height', Math.round((box.height || 100) * k));
+      clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(clone)], { type:'image/svg+xml' }));
+      const im = new Image();
+      im.onload = () => res(im); im.onerror = () => res(null);
+      im.src = url;
+    });
+  }
+  function imageCopy(img) {
+    return new Promise((res) => {
+      const im = new Image();
+      im.onload = () => res(im); im.onerror = () => res(null);
+      im.src = img.currentSrc || img.src;
+    });
+  }
+  let footerTries = 0;
+  async function loadFooterPics() {
+    const seal = document.querySelector('[aria-label="Mohave Technology Group seal"]');
+    const flag = document.querySelector('img[alt="Pajamastan flag"]');
+    if (seal && !PICS['pic:seal']) {
+      const svg = seal.tagName.toLowerCase() === 'svg' ? seal : seal.querySelector('svg');
+      const im = svg ? await svgToImage(svg) : null;
+      if (im) PICS['pic:seal'] = { src:im, flip:false };
+    }
+    if (flag && !PICS['pic:flag']) {
+      const im = await imageCopy(flag);
+      if (im) PICS['pic:flag'] = { src:im, flip:false };
+    }
+    if ((!PICS['pic:seal'] || !PICS['pic:flag']) && footerTries++ < 40) setTimeout(loadFooterPics, 500);
+    else if (st.shape.startsWith('pic:')) remask();
+    if (PICS['pic:seal'] && PICS['pic:flag'] && st.shape.startsWith('pic:')) remask();
+  }
+
   function buildMask(w, h, shape, word) {
+    if (shape.startsWith('pic:')) return picMask(shape, w, h);
     const c = makeCanvas(w, h), g = c.getContext('2d', { willReadFrequently:true });
     g.fillStyle = '#000'; g.strokeStyle = '#000';
     const cx = w / 2, cy = h / 2, s = Math.min(w, h) * 0.27;
@@ -601,13 +689,32 @@
   $('modeDecode').onclick = () => { setView('decode'); openMenu(false); };
   $('modeGame').onclick = () => { setView('game'); openMenu(false); };
 
+  const gamePool = () => SHAPES.concat(['pic:seal', 'pic:flag'].filter((k) => PICS[k]));
   const maker = () => panels[0];
   const remask = () => { if (st.view !== 'make') return; const p = maker(); p.shape = st.shape; p.word = st.word; p.mask = buildMask(p.w, p.h, p.shape, p.word); drawAll(); };
   const rebuildMaker = () => { if (st.view === 'make') buildMaker(); };
-  $('shape').onchange = (e) => { st.shape = e.target.value; remask(); };
+  $('shape').onchange = (e) => {
+    st.shape = e.target.value; remask();
+    $('flipPic').classList.toggle('off', !(PICS[st.shape] && PICS[st.shape].flip));
+    if (st.shape.startsWith('pic:') && !PICS[st.shape]) {
+      status.textContent = st.shape === 'pic:upload' ? 'Tap Upload picture first' : 'Loading picture';
+      if (st.shape !== 'pic:upload') { footerTries = 0; loadFooterPics(); }
+    }
+  };
+  $('picFile').onchange = (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    const im = new Image();
+    im.onload = () => { PICS['pic:upload'] = { src:im, flip:false }; st.shape = 'pic:upload'; $('shape').value = 'pic:upload'; remask(); status.textContent = 'Your picture is hidden'; };
+    im.src = URL.createObjectURL(f);
+  };
+  $('flipPic').onclick = () => {
+    const p = PICS[st.shape]; if (!p) return;
+    p.flip = !p.flip; $('flipPic').classList.toggle('off', !p.flip); remask();
+  };
   $('applyWord').onclick = () => { st.word = $('word').value.trim() || 'BLUE'; st.shape = 'text'; $('shape').value = 'text'; remask(); };
   $('surprise').onclick = () => {
-    let s; do { s = SHAPES[(Math.random() * SHAPES.length) | 0]; } while (s === st.shape);
+    const pool = gamePool();
+    let s; do { s = pool[(Math.random() * pool.length) | 0]; } while (s === st.shape);
     st.shape = s; $('shape').value = s; remask();
   };
   $('speed').oninput = (e) => { st.speed = +e.target.value; panels.forEach((p) => { if (st.view === 'make') p.speed = st.speed; }); };
@@ -639,7 +746,7 @@
   function levelPlan(n) {
     const count = n < 3 ? 1 : n < 7 ? 2 : 4;
     const pool = n < 4 ? EASY : n < 8 ? EASY.concat(MEDIUM) : n < 11 ? MEDIUM.concat(HARD) : HARD;
-    const shapes = shuffle(SHAPES.slice()).slice(0, count);
+    const shapes = shuffle(gamePool()).slice(0, count);
     const specs = shapes.map((shape) => { const [fin, fout] = pick(pool); return { shape, fin, fout }; });
     // sometimes two boxes flow toward or away from each other
     if (count === 2 && n >= 4 && Math.random() < 0.5) {
@@ -706,7 +813,7 @@
     const i = G.ask, sp = G.plan.specs[i];
     panels.forEach((p, k) => { p.focus = k === i; }); drawAll();
     $('prompt').textContent = 'What was in ' + G.names[i] + '?';
-    const wrongs = shuffle(SHAPES.filter((s) => s !== sp.shape)).slice(0, G.plan.choices - 1);
+    const wrongs = shuffle(gamePool().filter((s) => s !== sp.shape)).slice(0, G.plan.choices - 1);
     const choices = shuffle(wrongs.concat([sp.shape]));
     clearOpts();
     choices.forEach((s, k) => {
@@ -718,11 +825,11 @@
     if (G.phase !== 'ask') return;
     G.phase = 'judge';
     const sp = G.plan.specs[G.ask];
-    if (s === sp.shape) { btn.className = 'good'; G.score += G.level; $('prompt').textContent = 'Yes, a ' + SHAPE_NAMES[sp.shape]; }
+    if (s === sp.shape) { btn.className = 'good'; G.score += G.level; $('prompt').textContent = 'Yes, ' + SHAPE_NAMES[sp.shape]; }
     else {
       btn.className = 'bad'; G.wrong = true; G.hearts--;
       opts[choices.indexOf(sp.shape)].className = 'good';
-      $('prompt').textContent = 'Nope, it was a ' + SHAPE_NAMES[sp.shape];
+      $('prompt').textContent = 'Nope, it was ' + SHAPE_NAMES[sp.shape];
     }
     hud();
     setTimeout(() => {
@@ -945,6 +1052,7 @@
   let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(resize, 150); });
   resize();
   requestAnimationFrame(frame);
+  setTimeout(loadFooterPics, 800);
 })();
 </script>
 <script src="https://2026-10-30-orange-scores.vercel.app/mtg-footer-v1.js" defer></script>
